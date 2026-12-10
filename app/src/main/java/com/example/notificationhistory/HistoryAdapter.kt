@@ -5,27 +5,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.DiffUtil
+import androidx.paging.PagingDataAdapter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class HistoryAdapter(private val select: (HistoryRecord) -> Unit) : RecyclerView.Adapter<HistoryAdapter.Holder>() {
-    private val records = mutableListOf<HistoryRecord>()
+class HistoryAdapter(private val select: (HistoryRecord) -> Unit) : PagingDataAdapter<HistoryRecord, HistoryAdapter.Holder>(DIFF) {
     private val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
-    val lastId get() = records.lastOrNull()?.id
-    init { setHasStableIds(true) }
-    fun replace(items: List<HistoryRecord>) { records.clear(); records.addAll(items); notifyDataSetChanged() }
-    fun append(items: List<HistoryRecord>) {
-        val oldSize = records.size
-        val ids = records.mapTo(hashSetOf()) { it.id }
-        records.addAll(items.filter { ids.add(it.id) })
-        notifyItemRangeInserted(oldSize, records.size - oldSize)
-    }
-    override fun getItemCount() = records.size
-    override fun getItemId(position: Int) = records[position].id
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(LayoutInflater.from(parent.context).inflate(R.layout.item_notification, parent, false))
     override fun onBindViewHolder(holder: Holder, position: Int) {
-        val record = records[position]; val s = record.snapshot
+        val record = getItem(position) ?: return
+        val s = record.snapshot
         holder.app.text = s.appLabel
         holder.time.text = time.format(Date(s.receivedAt))
         holder.title.text = s.title.ifBlank { holder.itemView.context.getString(R.string.no_title) }
@@ -45,5 +36,11 @@ class HistoryAdapter(private val select: (HistoryRecord) -> Unit) : RecyclerView
         val title: TextView = view.findViewById(R.id.rowTitle)
         val body: TextView = view.findViewById(R.id.rowBody)
         val state: TextView = view.findViewById(R.id.rowState)
+    }
+    companion object {
+        private val DIFF = object : DiffUtil.ItemCallback<HistoryRecord>() {
+            override fun areItemsTheSame(oldItem: HistoryRecord, newItem: HistoryRecord) = oldItem.id == newItem.id
+            override fun areContentsTheSame(oldItem: HistoryRecord, newItem: HistoryRecord) = oldItem == newItem
+        }
     }
 }

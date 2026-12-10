@@ -6,6 +6,9 @@ import android.os.Looper
 import android.util.Log
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
 
 class HistoryRepository private constructor(context: Context) {
     private val app = context.applicationContext
@@ -16,23 +19,36 @@ class HistoryRepository private constructor(context: Context) {
     private val main = Handler(Looper.getMainLooper())
     val observers = CopyOnWriteArraySet<() -> Unit>()
     @Volatile var failure: String? = null; private set
+    @Volatile private var cachedSummary: Pair<Long, HistorySummary>? = null
+    private val revision = AtomicLong()
 
     fun record(snapshot: NotificationSnapshot) = write {
-        if (prefs.recording && snapshot.postedAt >= prefs.since && db.insert(snapshot)) notifyChanged()
+        if (prefs.recording && snapshot.postedAt >= prefs.since && db.insert(snapshot)) { invalidateSummary(); notifyChanged() }
     }
     fun removed(key: String, postedAt: Long) = write { db.markRemoved(key, postedAt); notifyChanged() }
-    fun delete(id: Long) = write { db.delete(id); notifyChanged() }
+    fun delete(id: Long) = write { db.delete(id); invalidateSummary(); notifyChanged() }
     fun clear() {
         // Advance immediately, so callbacks already in flight cannot restore cleared history.
         prefs.advanceSince(System.currentTimeMillis())
-        write { db.clear(); notifyChanged() }
+        write { db.clear(); invalidateSummary(); notifyChanged() }
     }
-    fun query(query: String, pkg: String?, beforeId: Long?, callback: (Result<HistoryPage>) -> Unit) {
+    fun pages(query: String, pkg: String?) = Pager(
+        PagingConfig(pageSize = 60, initialLoadSize = 60, prefetchDistance = 15, maxSize = 240, enablePlaceholders = false)
+    ) { HistoryPagingSource(db, query, pkg) }.flow
+
+    fun summary(callback: (Result<HistorySummary>) -> Unit) {
         reader.execute {
-            val result = runCatching { db.page(query, pkg, beforeId) }
+            val currentRevision = revision.get()
+            val result = runCatching { cachedSummary?.takeIf { it.first == currentRevision }?.second ?: db.summary().also {
+                cachedSummary = currentRevision to it
+            } }
             main.post { callback(result) }
         }
     }
+    fun find(id: Long, callback: (Result<HistoryRecord?>) -> Unit) {
+        reader.execute { val result = runCatching { db.find(id) }; main.post { callback(result) } }
+    }
+    private fun invalidateSummary() { revision.incrementAndGet(); cachedSummary = null }
     private fun write(block: () -> Unit) {
         writer.execute {
             try { block(); failure = null }

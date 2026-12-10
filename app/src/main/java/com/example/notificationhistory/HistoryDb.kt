@@ -75,6 +75,11 @@ class HistoryDb(context: Context, filename: String = "notifications.db") :
         } finally { db.endTransaction() }
     }
     fun page(query: String = "", packageName: String? = null, beforeId: Long? = null, limit: Int = 60): HistoryPage {
+        val window = window(query, packageName, beforeId, PageDirection.OLDER, limit, preview = false)
+        val stats = summary()
+        return HistoryPage(window.records, stats.total, stats.apps, window.hasOlder)
+    }
+    fun window(query: String, packageName: String?, key: Long?, direction: PageDirection, limit: Int, preview: Boolean = true): HistoryWindow {
         val where = mutableListOf<String>()
         val args = mutableListOf<String>()
         if (packageName != null) { where += "package_name=?"; args += packageName }
@@ -82,17 +87,34 @@ class HistoryDb(context: Context, filename: String = "notifications.db") :
             where += "(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR app_label LIKE ? ESCAPE '\\' OR package_name LIKE ? ESCAPE '\\')"
             repeat(4) { args += HistorySearch.pattern(query) }
         }
-        if (beforeId != null) { where += "id<?"; args += beforeId.toString() }
-        val rows = readableDatabase.query("records", null, where.takeIf { it.isNotEmpty() }?.joinToString(" AND "),
-            args.toTypedArray(), null, null, "id DESC", (limit + 1).toString()).use { cursor ->
+        val newer = direction == PageDirection.NEWER
+        if (key != null) {
+            where += when (direction) { PageDirection.NEWER -> "id>?"; PageDirection.OLDER -> "id<?"; PageDirection.REFRESH -> "id<=?" }
+            args += key.toString()
+        }
+        // Fetch bounded previews for the list; read the complete body only when opening details.
+        val columns = if (preview) arrayOf("id", "notification_key", "package_name", "app_label", "substr(title,1,180) AS title",
+            "substr(body,1,600) AS body", "posted_at", "received_at", "ongoing", "summary", "recovered", "dismissed") else null
+        val rows = readableDatabase.query("records", columns, where.takeIf { it.isNotEmpty() }?.joinToString(" AND "),
+            args.toTypedArray(), null, null, if (newer) "id ASC" else "id DESC", (limit.coerceIn(1, 240) + 1).toString()).use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.toRecord()) }
         }
-        val total = readableDatabase.rawQuery("SELECT COUNT(*) FROM records", null).use { it.moveToFirst(); it.getLong(0) }
-        val apps = readableDatabase.rawQuery("SELECT package_name, MAX(app_label), COUNT(*) FROM records GROUP BY package_name ORDER BY MAX(app_label) COLLATE NOCASE", null).use { cursor ->
+        val selected = rows.take(limit.coerceIn(1, 240))
+        return HistoryWindow(if (newer) selected.asReversed() else selected,
+            if (newer) rows.size > selected.size else key != null,
+            if (newer) key != null else rows.size > selected.size)
+    }
+    fun summary(): HistorySummary {
+        // Group using the package/id covering index; look up only one label per application.
+        val apps = readableDatabase.rawQuery("""SELECT r.package_name, r.app_label, grouped.amount FROM
+            (SELECT package_name, MAX(id) AS last_id, COUNT(*) AS amount FROM records GROUP BY package_name) grouped
+            JOIN records r ON r.id=grouped.last_id ORDER BY r.app_label COLLATE NOCASE""", null).use { cursor ->
             buildList { while (cursor.moveToNext()) add(AppFilter(cursor.getString(0), cursor.getString(1), cursor.getLong(2))) }
         }
-        return HistoryPage(rows.take(limit), total, apps, rows.size > limit)
+        return HistorySummary(apps.sumOf { it.count }, apps)
     }
+    fun find(id: Long): HistoryRecord? = readableDatabase.query("records", null, "id=?", arrayOf(id.toString()), null, null, null)
+        .use { if (it.moveToFirst()) it.toRecord() else null }
     private fun Cursor.toRecord(): HistoryRecord {
         fun text(column: String) = getString(getColumnIndexOrThrow(column))
         fun number(column: String) = getLong(getColumnIndexOrThrow(column))

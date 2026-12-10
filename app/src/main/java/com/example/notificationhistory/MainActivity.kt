@@ -17,6 +17,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.widget.addTextChangedListener
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.lifecycle.lifecycleScope
+import androidx.paging.LoadState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collectLatest
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -34,10 +39,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedPackage: String? = null
     private var apps = emptyList<AppFilter>()
     private var generation = 0
-    private var loading = false
-    private var hasMore = false
+    private var pagingJob: Job? = null
     private var active = false
-    private val reload = Runnable { load(false) }
+    private val reload = Runnable { load() }
     private val changed: () -> Unit = {
         updateStatus()
         if (list.canScrollVertically(-1)) findViewById<View>(R.id.refreshButton).visibility = View.VISIBLE
@@ -51,15 +55,31 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         selectedPackage = savedInstanceState?.getString("package_filter")
-        adapter = HistoryAdapter(::showRecord)
+        adapter = HistoryAdapter { preview ->
+            repo.find(preview.id) { result ->
+                if (active) result.onSuccess { full ->
+                    if (full != null) showRecord(full)
+                    else Toast.makeText(this, "这条记录已删除", Toast.LENGTH_SHORT).show()
+                }.onFailure { Toast.makeText(this, "暂时无法读取详情", Toast.LENGTH_SHORT).show() }
+            }
+        }
         list = findViewById(R.id.historyList)
         list.layoutManager = LinearLayoutManager(this); list.adapter = adapter
-        list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                val layout = recyclerView.layoutManager as LinearLayoutManager
-                if (dy > 0 && !loading && hasMore && layout.findLastVisibleItemPosition() >= adapter.itemCount - 8) load(true)
+        list.itemAnimator = null
+        adapter.addLoadStateListener { states ->
+            if (active) {
+                val busy = states.refresh is LoadState.Loading || states.append is LoadState.Loading || states.prepend is LoadState.Loading
+                findViewById<View>(R.id.progress).visibility = if (busy) View.VISIBLE else View.GONE
+                val error = listOf(states.refresh, states.append, states.prepend).filterIsInstance<LoadState.Error>().firstOrNull()
+                if (error != null) {
+                    findViewById<MaterialButton>(R.id.refreshButton).apply {
+                        text = "加载失败，点击重试"; visibility = View.VISIBLE
+                        setOnClickListener { adapter.retry() }
+                    }
+                }
+                findViewById<View>(R.id.emptyState).visibility = if (adapter.itemCount == 0 && states.refresh is LoadState.NotLoading) View.VISIBLE else View.GONE
             }
-        })
+        }
         search = findViewById(R.id.searchInput)
         search.addTextChangedListener { main.removeCallbacks(reload); main.postDelayed(reload, 250) }
         findViewById<SwitchMaterial>(R.id.recordSwitch).apply {
@@ -73,14 +93,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.accessButton).setOnClickListener { openAccess() }
         findViewById<MaterialButton>(R.id.filterButton).setOnClickListener { chooseApp() }
         findViewById<MaterialButton>(R.id.manageButton).setOnClickListener { manage() }
-        findViewById<MaterialButton>(R.id.refreshButton).setOnClickListener { list.scrollToPosition(0); load(false) }
+        findViewById<MaterialButton>(R.id.refreshButton).setOnClickListener { list.scrollToPosition(0); load() }
     }
     override fun onStart() {
         super.onStart(); active = true
-        repo.observers.add(changed); main.post(statusPoll); load(false)
+        repo.observers.add(changed); main.post(statusPoll); load()
     }
     override fun onStop() {
-        active = false; generation++; loading = false
+        active = false; generation++; pagingJob?.cancel(); pagingJob = null
         repo.observers.remove(changed); main.removeCallbacksAndMessages(null)
         super.onStop()
     }
@@ -106,28 +126,30 @@ class MainActivity : AppCompatActivity() {
         runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             .onFailure { Toast.makeText(this, "请在系统设置中搜索“通知使用权”并开启本应用", Toast.LENGTH_LONG).show() }
     }
-    private fun load(more: Boolean) {
-        if (!active || more && (loading || !hasMore)) return
-        val request = if (more) generation else ++generation
-        loading = true
-        findViewById<View>(R.id.progress).visibility = View.VISIBLE
-        if (!more) findViewById<View>(R.id.refreshButton).visibility = View.GONE
-        repo.query(search.text?.toString().orEmpty(), selectedPackage, if (more) adapter.lastId else null) { result ->
-            if (!active || request != generation) return@query
-            loading = false; findViewById<View>(R.id.progress).visibility = View.GONE
-            result.onSuccess { page ->
-                apps = page.apps; hasMore = page.hasMore
-                if (more) adapter.append(page.records) else adapter.replace(page.records)
-                findViewById<TextView>(R.id.countText).text = getString(R.string.count, page.total, adapter.itemCount)
-                findViewById<MaterialButton>(R.id.filterButton).text = apps.firstOrNull { it.packageName == selectedPackage }?.label
-                    ?: selectedPackage ?: getString(R.string.all_apps)
-                findViewById<View>(R.id.emptyState).visibility = if (adapter.itemCount == 0) View.VISIBLE else View.GONE
-                val filtered = !search.text.isNullOrBlank() || selectedPackage != null
-                findViewById<TextView>(R.id.emptyTitle).setText(if (filtered) R.string.no_matches else R.string.empty)
-                findViewById<TextView>(R.id.emptyHint).setText(if (filtered) R.string.no_matches_hint else R.string.empty_hint)
-            }.onFailure {
-                Toast.makeText(this, "历史记录读取失败，请检查手机剩余空间", Toast.LENGTH_LONG).show()
+    private fun load() {
+        if (!active) return
+        val request = ++generation
+        val query = search.text?.toString().orEmpty()
+        val pkg = selectedPackage
+        findViewById<MaterialButton>(R.id.refreshButton).apply {
+            setText(R.string.refresh); visibility = View.GONE
+            setOnClickListener { list.scrollToPosition(0); load() }
+        }
+        val filtered = query.isNotBlank() || pkg != null
+        findViewById<TextView>(R.id.emptyTitle).setText(if (filtered) R.string.no_matches else R.string.empty)
+        findViewById<TextView>(R.id.emptyHint).setText(if (filtered) R.string.no_matches_hint else R.string.empty_hint)
+        repo.summary { result ->
+            if (!active || request != generation) return@summary
+            result.onSuccess { summary ->
+                apps = summary.apps
+                findViewById<TextView>(R.id.countText).text = getString(R.string.count, summary.total)
+                findViewById<MaterialButton>(R.id.filterButton).text = apps.firstOrNull { it.packageName == pkg }?.label
+                    ?: pkg ?: getString(R.string.all_apps)
             }
+        }
+        pagingJob?.cancel()
+        pagingJob = lifecycleScope.launch {
+            repo.pages(query, pkg).collectLatest { adapter.submitData(it) }
         }
     }
     private fun chooseApp() {
@@ -137,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this).setTitle("按应用筛选")
             .setSingleChoiceItems(labels.toTypedArray(), checked) { dialog, which ->
                 selectedPackage = if (which == 0) null else choices[which - 1].packageName
-                list.scrollToPosition(0); load(false); dialog.dismiss()
+                list.scrollToPosition(0); load(); dialog.dismiss()
             }.setNegativeButton("取消", null).show()
     }
     private fun showRecord(record: HistoryRecord) {

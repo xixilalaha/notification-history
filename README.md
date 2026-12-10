@@ -10,7 +10,9 @@
 - 同一个通知 key 的内容更新分别保存，保留系统实际送达的中间版本。
 - MessagingStyle 保存每次回调提供的全部消息；InboxStyle 保存各行文字。
 - 通知栏清除通知只更新“已移除”状态，不删除历史。
-- 列表以 60 条为一页加载，后台执行读写，不把全部历史加载到内存。
+- 列表使用 Paging 3：每页 60 条，预取 15 条，显示缓存目标 240 条；移出缓存的页滚回时重新读取，数据库历史不删除。
+- 通过通知 id 游标双向翻页，避免越往后查询越大的 OFFSET；统计查询独立缓存，不随每次翻页重新计算。
+- 列表只读取标题/正文预览，详情按需取全文；后台差异计算后局部更新，关闭整表刷新和列表变更动画。
 
 ## 使用
 
@@ -52,7 +54,15 @@ Debug 包名是 `com.example.notificationhistory.debug`，不会覆盖正式版�
 - `NotificationHistoryService`：接收通知并提取不可变文本快照；监听移除事件。
 - `HistoryRepository`：顺序写入、后台查询、记录开关及 UI 更新。
 - `HistoryDb`：SQLite WAL、永久记录、持久去重和按 id 分页。
-- `MainActivity` / `HistoryAdapter`：搜索、应用筛选、详情与删除。
+- `MainActivity` / `HistoryAdapter`：搜索、应用筛选、详情与删除；`HistoryPagingSource` 提供双向分页。
 - JVM 测试覆盖指纹与查询转义；真机数据库测试覆盖连续 120 条、重启持久化、删除/补录去重、常驻通知、筛选分页及消息样式提取。
 
 相关官方说明：[Android 通知监听](https://developer.android.com/reference/android/service/notification/NotificationListenerService)、[Android 15 敏感通知内容限制](https://developer.android.com/about/versions/15/behavior-changes-all#otp-redaction)。
+
+## 性能验证
+
+使用独立测试包和 10,000 条长正文合成记录，验证深分页、反向翻页、全文详情、缓存回收和真实列表滚动；不向正式版数据库注入测试数据。
+
+Android 17 真机上，来回翻页时缓存最多 240 条；连续执行 20 次手势滑动，系统 gfxinfo 统计 1,072 帧，帧耗时 P95 为 9 ms，Janky frames 为 1（0.09%）。每次跳过四屏的压力测试仍会出现较慢帧，因此这些结果不代表所有滑动方式、设备和数据量均不会卡顿。关键词包含搜索仍需扫描候选记录，大量历史下的搜索速度需单独评估。
+
+测试必须在解锁的设备上运行，并允许测试包安装。滚动测试通过 shell 启动测试 Activity，避免部分系统拦截 instrumentation 的后台启动；测试带有等待超时。

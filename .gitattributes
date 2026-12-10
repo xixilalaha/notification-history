@@ -1,0 +1,4 @@
+* text=auto
+gradlew text eol=lf
+gradlew.bat -text whitespace=cr-at-eol
+*.jar binary

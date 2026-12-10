@@ -30,6 +30,9 @@ data class NotificationSnapshot(
 data class HistoryRecord(val id: Long, val snapshot: NotificationSnapshot, val dismissed: Boolean)
 data class AppFilter(val packageName: String, val label: String, val count: Long)
 data class HistoryPage(val records: List<HistoryRecord>, val total: Long, val apps: List<AppFilter>, val hasMore: Boolean)
+data class HistorySummary(val total: Long, val apps: List<AppFilter>)
+data class HistoryWindow(val records: List<HistoryRecord>, val hasNewer: Boolean, val hasOlder: Boolean)
+enum class PageDirection { REFRESH, OLDER, NEWER }
 
 object HistorySearch {
     fun pattern(query: String): String = "%" + query.trim().take(200)

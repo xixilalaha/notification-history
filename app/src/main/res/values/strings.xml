@@ -11,5 +11,5 @@
     <string name="no_matches_hint">试试其他关键词，或切换到全部应用。</string>
     <string name="refresh">记录有更新，点击刷新</string>
     <string name="no_title">未提供标题</string><string name="no_body">此通知没有提供可读取的文字内容</string>
-    <string name="count">共 %1$d 条 · 已显示 %2$d 条</string>
+    <string name="count">已保存 %1$d 条</string>
 </resources>
