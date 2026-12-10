@@ -1,0 +1,32 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:paddingTop="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="20dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/page_title" android:textColor="@color/ink" android:textSize="30sp" android:textStyle="bold"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/manageButton" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="48dp" android:text="@string/manage"/>
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingHorizontal="20dp" android:text="@string/subtitle" android:textColor="@color/muted" android:textSize="14sp"/>
+    <com.google.android.material.card.MaterialCardView style="@style/HistoryCard" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="18dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+            <com.google.android.material.switchmaterial.SwitchMaterial android:id="@+id/recordSwitch" android:layout_width="match_parent" android:layout_height="48dp" android:text="@string/record_switch" android:textColor="@color/ink" android:textStyle="bold" android:textSize="17sp"/>
+            <TextView android:id="@+id/statusText" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/accent" android:textSize="13sp"/>
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp" android:text="@string/local_forever" android:textColor="@color/muted" android:textSize="12sp"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/accessButton" android:layout_width="match_parent" android:layout_height="52dp" android:layout_marginTop="10dp" android:text="@string/enable_access"/>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+    <com.google.android.material.textfield.TextInputLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginHorizontal="20dp" android:layout_marginTop="14dp" android:hint="@string/search_hint" app:endIconMode="clear_text" app:boxCornerRadiusTopStart="16dp" app:boxCornerRadiusTopEnd="16dp" app:boxCornerRadiusBottomStart="16dp" app:boxCornerRadiusBottomEnd="16dp">
+        <com.google.android.material.textfield.TextInputEditText android:id="@+id/searchInput" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="text" android:maxLines="1" android:imeOptions="actionSearch"/>
+    </com.google.android.material.textfield.TextInputLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="20dp">
+        <com.google.android.material.button.MaterialButton android:id="@+id/filterButton" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="48dp" android:maxWidth="180dp" android:ellipsize="end" android:maxLines="1" android:text="@string/all_apps"/>
+        <TextView android:id="@+id/countText" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:gravity="end" android:textSize="12sp" android:textColor="@color/muted"/>
+    </LinearLayout>
+    <com.google.android.material.button.MaterialButton android:id="@+id/refreshButton" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="match_parent" android:layout_height="48dp" android:layout_marginHorizontal="20dp" android:visibility="gone" android:text="@string/refresh"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/historyList" android:layout_width="match_parent" android:layout_height="match_parent" android:clipToPadding="false" android:paddingHorizontal="20dp" android:paddingBottom="20dp"/>
+        <LinearLayout android:id="@+id/emptyState" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:padding="28dp">
+            <TextView android:id="@+id/emptyTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/empty" android:textColor="@color/ink" android:textSize="18sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/emptyHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center" android:text="@string/empty_hint" android:textColor="@color/muted" android:textSize="14sp"/>
+        </LinearLayout>
+        <ProgressBar android:id="@+id/progress" android:layout_width="32dp" android:layout_height="32dp" android:layout_gravity="bottom|center_horizontal" android:layout_marginBottom="12dp" android:visibility="gone"/>
+    </FrameLayout>
+</LinearLayout>

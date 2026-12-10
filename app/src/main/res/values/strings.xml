@@ -1,0 +1,15 @@
+<resources>
+    <string name="page_title">通知历史</string>
+    <string name="subtitle">收到过的消息，留在这里。</string>
+    <string name="manage">管理</string><string name="record_switch">持续记录通知</string>
+    <string name="local_forever">仅保存在本机 · 一直保留，手动删除</string>
+    <string name="enable_access">开启通知使用权</string>
+    <string name="search_hint">搜索标题、正文或应用</string>
+    <string name="all_apps">全部应用</string><string name="empty">还没有通知记录</string>
+    <string name="empty_hint">授权并开启记录后，新收到的通知会出现在这里。</string>
+    <string name="no_matches">没有找到匹配的记录</string>
+    <string name="no_matches_hint">试试其他关键词，或切换到全部应用。</string>
+    <string name="refresh">记录有更新，点击刷新</string>
+    <string name="no_title">未提供标题</string><string name="no_body">此通知没有提供可读取的文字内容</string>
+    <string name="count">共 %1$d 条 · 已显示 %2$d 条</string>
+</resources>
